@@ -36,6 +36,7 @@ Meanings of the color borders around the icons:
 - **Recommended browser:** `Firefox`      
 - **Bugged browsers:** `Chrome` & `Chromium` based browsers (super slow & doesn't send proper requests)
 - **Safari:** It doesn't support sending cookies, so auto-search don't work with sites that require login.
+- **Search results** are reused for 2 minutes across page visits. Errors and logged-out states are always checked again.
 - **Recommended manager:** `Tampermonkey` [currently the only manager that supports all features]
 
 # Contributing

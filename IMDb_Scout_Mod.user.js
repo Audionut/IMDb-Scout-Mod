@@ -1,16 +1,11 @@
 // ==UserScript==
 //
-// @name         IMDb Scout Mod
+// @name         IMDb Scout Mod - api based
 // @version      28.1.4
-// @namespace    https://github.com/Purfview/IMDb-Scout-Mod
 // @description  Auto search for movie/series on torrent, usenet, ddl, subtitles, streaming, predb and other sites. Adds links to IMDb pages from hundreds various sites. Adds movies/series to Radarr/Sonarr. Adds external ratings from Metacritic, Rotten Tomatoes, Letterboxd, Douban, Allocine, MyAnimeList, AniList. Media Server indicators for Plex, Jellyfin, Emby. Dark theme/style for Reference View. Adds/Removes to/from Trakt's watchlist. Removes ads.
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABABAMAAABYR2ztAAAAMFBMVEUAAAD/AAAcAAA1AABEAABVAAC3AADnAAD2AACFAAClAABlAAB3AADHAACVAADYAABCnXhrAAAD10lEQVRIx73TV4xMURgH8H/OnRmZWe3T7h2sOWaNXu7oJRg9UccuHgTRBatMtAgSg+gJu9q+kFmihcQoD8qLTkK0CIkoy0YJITsRD0rCKTHFrnkSv5e5c88/53znO+fiPwvsvrN038cPNqrG9pJmHkRVnPcpaTlHJY60cfPSpsrzl1LKihrmLvxhCM2i3OHvDx0d+H7e3F6JBv5iZMiJfhFTfPYDMHrMImpwimWWUdSgDQkbno7fFpUPVgh+pHFbZR4SovSctDCM9Hac9IKd9rO8EevtBCkXgY5IMmgquwypP7qqfcp/Tp4KLONDVsWh3RSBB2rnZfit69ocUdqLn2prrRZYM0Jg4JibamKsqe7gfEh5GOAfeYJjVHIPZvil97rcXkMog30byWRwXYRWoxHbzNFHJJpAarO8NdEBBsdCaP3WMJltTmQd4zlnekTq9Z5dgACwAlrpK4BxdV5mvLuspRgMSHbCIFF0iS8MZ5S8oYBYKY7rByC4dDM9uSIUmPOIwxgQBoYeF93auP4qFyPbIVXziWeGTH1EFM57kJo2hqQju6BwIyRf6RmCjdT4JOdiwNgiH/PPD3qoqlsNaXRd+fKtFfECxlZVNVF9SOsgTZEr2TUjJJbyeNX1IZrKIbyGlBABfpQPv2UDrly13LkJXDVhpQ5MhtGwcyF4HKjlU4E8xwB0AvDjd6AGmevZ87EcQRHgcO52e9uNsYELOrAa/Yh81YlmYLQJ5HWyq0+kzQ/DQKEusg6CRI27ryy8nReRS0wsoetkmRwogHSprliCckfEjXG9yAQc74J0WB99vu6DF3i3pMucsXM6tpBbxd2mVJAwXwGogNRBvGRA4jtHKTXkAIwLGCR/mT4Lh75oneQXXP9sAYfGRDCsnw7pX/jRZkU3M44kjw2l5zRIzb4CbZ8dULdL6wbNPZOpK0B6gN1UR1mdoxAaL/GrWiLPL3SEwW9YMTU/d64BtLahAVyucWhj9Mm8ign9IfQaBtd2/GbvCAEBpG5eMcrj2I0ktpKLeaqXQ3Pst42KGIshpdTmQLAeTgFGJ2wvh+tayMOR0n1RZ8B9z13vnOPBnsBq4E1ffgZpPFZHWVpO2cvhjYpOcbBd5TlhpDu5zq9mHGZcVi0y+VFkcFkDdyKJfTt99wEyHSEzDM90KH0nexpwZHJHKYYhjzlwGe0pP/IKfxociaEb7YDbi6KGJY1R2cR76E6NAtXqY4pPH3plLcl8LD7V+cOLUbUWRFZRPTAbVZO3mxK18Xc1ZaAiS8ARJXpZliXAomR94siiiMx8ZBOkXGTlnH0F/9ov1xPtWwEqP9wAAAAASUVORK5CYII=
 // @license      MIT
 //
-// @updateURL    https://update.greasyfork.org/scripts/407284/IMDb%20Scout%20Mod.meta.js
-// @downloadURL  https://update.greasyfork.org/scripts/407284/IMDb%20Scout%20Mod.user.js
-// @homepage     https://github.com/Purfview/IMDb-Scout-Mod
-// @supportURL   https://github.com/Purfview/IMDb-Scout-Mod/issues
 //
 // @compatible   firefox
 // @compatible   opera
@@ -45,6 +40,8 @@
 // @grant        GM_registerMenuCommand
 // @grant        GM.getValue
 // @grant        GM.setValue
+// @grant        GM.listValues
+// @grant        GM.deleteValue
 // @grant        GM.openInTab
 // @grant        GM.xmlHttpRequest
 // @grant        GM.registerMenuCommand
@@ -7390,166 +7387,16 @@ function evaluateApiResponse(site, response) {
   return provider.parse(parsed);
 }
 
-function handleSearchState(elem, site, state, scout_tick) {
-  if (state === 'missing') {
-    if (getPageSetting('highlight_missing').split(',').includes(site['name'])) {
-      if (elem.style) {
-        elem.parentNode.style.background = 'rgba(255,104,104,0.7)';
-      } else {
-        document.querySelector('#imdbscout_missing').style.background = 'rgba(255,104,104,0.7)';
-      }
-    }
-    if (!getPageSetting('hide_missing')) {
-      addLink(elem, site, 'missing', scout_tick);
-    }
-  } else {
-    addLink(elem, site, state, scout_tick);
-  }
-}
-
-//==============================================================================
-//    Determine whether a site should be displayed
-//==============================================================================
-
-async function maybeAddLink(elem, site, scout_tick, attempt = 0) {
-  var search_url = site.searchUrl;
-  var site_name = site.name;
-  var api_creds = null;
-  var api_req = null;
-  var api_provider = ('api' in site) ? API_PROVIDERS[site.api.type] : null;
-
-  if ('api' in site) {
-    api_creds = getApiCredentials(site.api);
-    if (!api_creds) {
-      if (GM_config.get('debug_sites')) {
-        console.log(site_name + ' API skipped: credentials not configured');
-      }
-      handleSearchState(elem, site, 'logged_out', scout_tick);
-      return;
-    }
-    api_req = buildApiRequest(site, api_creds);
-    if (api_req.state) { return handleSearchState(elem, site, api_req.state, scout_tick); }
-  }
-
-  // Connection rate limiter per domain.
-  var provider_rate = (api_provider && api_provider.rateLimit) || 0;
-  var set_rate = ('rateLimit' in site) ? Math.max(site['rateLimit'], provider_rate) : (provider_rate || 200);
-  var rate     = (!onSearchPage) ? set_rate : (set_rate > 1000) ? set_rate : set_rate * 4;
-  var domain   = (api_req ? api_req.url : search_url).split('/')[2];
-  var now      = (new Date())*1;
-  var lastLoaded = window.localStorage[domain+'_lastLoaded'];
-  if (!lastLoaded) {
-    lastLoaded = now - 50000;
-  } else {
-    lastLoaded = parseInt(lastLoaded);
-  }
-  var retryUntil = parseInt(window.localStorage[domain + '_retryAfter'], 10) || 0;
-  var waitMs = Math.max(retryUntil - now, rate - (now - lastLoaded));
-  if (waitMs > 0) {
-    window.setTimeout(maybeAddLink.bind(undefined, elem, site, scout_tick, attempt), waitMs);
-    return;
-  } else {
-    window.localStorage[domain+'_lastLoaded'] = (new Date())*1;
-  }
-
-  if (api_req) {
-    const fail = kind => () => {
-      handleSearchState(elem, site, 'error', scout_tick);
-      console.log('❌ IMDb Scout Mod (API-Request ' + kind + '). Site: ' + site_name);
-    };
-    GM.xmlHttpRequest({
-      ...api_req,
-      timeout: parseInt(GM_config.get('timeout_ms')),
-      cookiePartition: { topLevelSite: api_req.url },
-      onload: function(response) {
-        if (response.status === 429 && api_provider && api_provider.retry429) {
-          const retryMs = parseRetryAfterMs(response.responseHeaders);
-          const delayMs = Math.max(retryMs, rate);
-          window.localStorage[domain + '_retryAfter'] = Math.max(Date.now() + delayMs, parseInt(window.localStorage[domain + '_retryAfter'], 10) || 0);
-          if (retryMs <= 60000 && attempt < 3) {
-            if (GM_config.get('debug_sites')) {
-              console.log(site_name + ' API HTTP 429: retrying in ' + Math.ceil(delayMs / 1000) + 's (attempt ' + (attempt + 1) + '/3)\n ');
-            }
-            window.setTimeout(maybeAddLink.bind(undefined, elem, site, scout_tick, attempt + 1), delayMs);
-            return;
-          }
-        }
-        const state = evaluateApiResponse(site, response);
-        if (GM_config.get('debug_sites')) {
-          const name = (site['TV']) ? site['name'] + ' (TV)' : site['name'];
-          console.log(name + ' API URL: ' + redactSecrets(api_req.url, api_creds.secrets) + '\n ');
-          console.log(name + ' API Response Status: ' + response.status + ' -> ' + state + '\n ');
-        }
-        handleSearchState(elem, site, state, scout_tick);
-      },
-      onerror: fail('Error'),
-      onabort: fail('aborted'),
-      ontimeout: fail('timed out')
-    });
-    return;
-  }
-
-  var success_match = ('positiveMatch' in site) ? site['positiveMatch'] : false;
-
-  // Check tmdb/tvdb & ect conversion.
-  if (search_url.indexOf('00000000') > -1 || search_url.indexOf('undefined') > -1) {
-    addLink(elem, site, 'error', scout_tick);
-    return;
-  }
-
-  // Request POST header
-  let reqPOSTHeader = {'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8'};
-  if (site['name'] == "TEST") {
-    reqPOSTHeader['Host'] = 'TEST.TEST';
-  }
-
-  // Check for results with POST method.
+function buildHtmlRequest(site) {
   if ('mPOST' in site) {
-    GM.xmlHttpRequest({
-      method: 'POST',
-      timeout: parseInt(GM_config.get('timeout_ms')),
-      url: search_url,
-      cookiePartition: { topLevelSite: search_url },
-      data: site.mPOST,
-      headers: reqPOSTHeader,
-      onload: function(response) {
-        if (GM_config.get('debug_sites')) {
-          const name = (site['TV']) ? site['name'] + ' (TV)' : site['name'];
-          const secrets = getLegacySiteSecrets(site);
-          console.log(name + " URL: " + redactSecrets(search_url, secrets) + "\n ");
-          console.log(name + " POST Response Status: " + response.status + "\n ");
-          console.log(name + " POST Response Headers: " + redactSecrets(response.responseHeaders, secrets) + "\n ");
-          console.log(name + " POST Response: " + redactSecrets(response.responseText, secrets) + "\n ");
-        }
-        if (response.responseHeaders.indexOf('efresh: 0; url') > -1 || response.status > 499 || (response.status > 399 && !site.ignore404) || (response.responseText == "" && !site.ignoreEmpty)) {
-          addLink(elem, site, 'logged_out', scout_tick);
-        } else if (site['positiveMatch'] && site['loggedOutRegex'] && String(response.responseText).match(site['loggedOutRegex'])) {
-          addLink(elem, site, 'logged_out', scout_tick);
-        } else if (String(response.responseText).match(site['matchRegex']) ? !(success_match) : success_match) {
-          handleSearchState(elem, site, 'missing', scout_tick);
-        } else if (site['loggedOutRegex'] && String(response.responseText).match(site['loggedOutRegex'])) {
-          addLink(elem, site, 'logged_out', scout_tick);
-        } else if (site['seedingRegex'] && String(response.responseText).match(site['seedingRegex'])) {
-          addLink(elem, site, 'seeding', scout_tick);
-        } else {
-          addLink(elem, site, 'found', scout_tick);
-        }
-      },
-      onerror: function() {
-        addLink(elem, site, 'error', scout_tick);
-        console.log("❌ IMDb Scout Mod (POST-Request Error). Site: " +site_name);
-      },
-      onabort: function() {
-        addLink(elem, site, 'error', scout_tick);
-        console.log("❌ IMDb Scout Mod (POST-Request aborted). Site: " +site_name);
-      },
-      ontimeout: function() {
-        addLink(elem, site, 'error', scout_tick);
-        console.log("❌ IMDb Scout Mod (POST-Request timed out). Site: " +site_name);
-      }
-    });
-    return;
+    // Request POST header
+    let reqPOSTHeader = {'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8'};
+    if (site['name'] == "TEST") {
+      reqPOSTHeader['Host'] = 'TEST.TEST';
+    }
+    return {method: 'POST', url: site.searchUrl, data: site.mPOST, headers: reqPOSTHeader};
   }
+
   // Request header tweaks
   let reqHeader = {};
   if (site['name'] == "Milkie") {
@@ -7575,49 +7422,179 @@ async function maybeAddLink(elem, site, scout_tick, attempt = 0) {
       "Authorization": GM_config.get("videothek_authToken")
     };
   }
+  return {method: 'GET', url: site.searchUrl, headers: reqHeader};
+}
 
-  // Check for results with GET method.
+function evaluateHtmlResponse(site, response) {
+  const text = String(response.responseText);
+  const loggedOut = site['loggedOutRegex'] && text.match(site['loggedOutRegex']);
+  if (response.responseHeaders.indexOf('efresh: 0; url') > -1 || response.status > 499 || (response.status > 399 && !site.ignore404) || (response.responseText == "" && !site.ignoreEmpty)) { return 'logged_out'; }
+  if (site['positiveMatch'] && loggedOut) { return 'logged_out'; }
+  if (Boolean(text.match(site['matchRegex'])) !== Boolean(site['positiveMatch'])) { return 'missing'; }
+  if (loggedOut) { return 'logged_out'; }
+  return (site['seedingRegex'] && text.match(site['seedingRegex'])) ? 'seeding' : 'found';
+}
+
+//==============================================================================
+//    Search result cache (kept for 2 minutes after the response)
+//==============================================================================
+
+const RESULT_CACHE_TTL = 120000;
+const RESULT_CACHE_PREFIX = 'search_result_';
+
+// Hashed because the request contains credentials.
+async function resultCacheKey(site, req) {
+  const identity = JSON.stringify([req, site.api && site.api.type, String(site.matchRegex), String(site.loggedOutRegex),
+                                   String(site.seedingRegex), site.positiveMatch, site.ignore404, site.ignoreEmpty]);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity));
+  return RESULT_CACHE_PREFIX + btoa(String.fromCharCode(...new Uint8Array(digest)));
+}
+
+// Returns the state of a "state:expires" record, or null if it's invalid, expired or not a search result.
+function cachedState(record) {
+  const [state, expires] = String(record).split(':');
+  const left = expires - Date.now();
+  return ['found', 'missing', 'seeding'].includes(state) && left > 0 && left <= RESULT_CACHE_TTL ? state : null;
+}
+
+// The cache is optional: any storage/crypto failure just means a normal request.
+async function readCachedResult(site, req) {
+  try { return cachedState(await GM.getValue(await resultCacheKey(site, req), '')); } catch (e) { return null; }
+}
+
+async function cacheResult(site, req, state) {
+  const record = state + ':' + (Date.now() + RESULT_CACHE_TTL);
+  if (!cachedState(record)) { return; }
+  try { await GM.setValue(await resultCacheKey(site, req), record); } catch (e) { /* optional */ }
+}
+
+async function pruneResultCache() {
+  try {
+    for (const key of await GM.listValues()) {
+      if (key.startsWith(RESULT_CACHE_PREFIX) && !cachedState(await GM.getValue(key, ''))) { await GM.deleteValue(key); }
+    }
+  } catch (e) { /* optional */ }
+}
+
+function handleSearchState(elem, site, state, scout_tick) {
+  if (state === 'missing') {
+    if (getPageSetting('highlight_missing').split(',').includes(site['name'])) {
+      if (elem.style) {
+        elem.parentNode.style.background = 'rgba(255,104,104,0.7)';
+      } else {
+        document.querySelector('#imdbscout_missing').style.background = 'rgba(255,104,104,0.7)';
+      }
+    }
+    if (!getPageSetting('hide_missing')) {
+      addLink(elem, site, 'missing', scout_tick);
+    }
+  } else {
+    addLink(elem, site, state, scout_tick);
+  }
+}
+
+//==============================================================================
+//    Determine whether a site should be displayed
+//==============================================================================
+
+// 'attempt' is only set when a delayed search is resumed.
+async function maybeAddLink(elem, site, scout_tick, attempt) {
+  var search_url = site.searchUrl;
+  var site_name = site.name;
+  var api_creds = null;
+  var api_req = null;
+  var api_provider = ('api' in site) ? API_PROVIDERS[site.api.type] : null;
+
+  if ('api' in site) {
+    api_creds = getApiCredentials(site.api);
+    if (!api_creds) {
+      if (GM_config.get('debug_sites')) {
+        console.log(site_name + ' API skipped: credentials not configured');
+      }
+      handleSearchState(elem, site, 'logged_out', scout_tick);
+      return;
+    }
+    api_req = buildApiRequest(site, api_creds);
+    if (api_req.state) { return handleSearchState(elem, site, api_req.state, scout_tick); }
+  }
+
+  const req = api_req || buildHtmlRequest(site);
+  if (attempt === undefined) {
+    const cached = await readCachedResult(site, req);
+    if (cached) { return handleSearchState(elem, site, cached, scout_tick); }
+    attempt = 0;
+  }
+
+  // Connection rate limiter per domain.
+  var provider_rate = (api_provider && api_provider.rateLimit) || 0;
+  var set_rate = ('rateLimit' in site) ? Math.max(site['rateLimit'], provider_rate) : (provider_rate || 200);
+  var rate     = (!onSearchPage) ? set_rate : (set_rate > 1000) ? set_rate : set_rate * 4;
+  var domain   = req.url.split('/')[2];
+  var now      = (new Date())*1;
+  var lastLoaded = window.localStorage[domain+'_lastLoaded'];
+  if (!lastLoaded) {
+    lastLoaded = now - 50000;
+  } else {
+    lastLoaded = parseInt(lastLoaded);
+  }
+  var retryUntil = parseInt(window.localStorage[domain + '_retryAfter'], 10) || 0;
+  var waitMs = Math.max(retryUntil - now, rate - (now - lastLoaded));
+  if (waitMs > 0) {
+    window.setTimeout(maybeAddLink.bind(undefined, elem, site, scout_tick, attempt), waitMs);
+    return;
+  } else {
+    window.localStorage[domain+'_lastLoaded'] = (new Date())*1;
+  }
+
+  // Check tmdb/tvdb & ect conversion.
+  if (!api_req && (search_url.indexOf('00000000') > -1 || search_url.indexOf('undefined') > -1)) {
+    addLink(elem, site, 'error', scout_tick);
+    return;
+  }
+
+  const req_type = api_req ? 'API' : req.method;
+  const fail = kind => () => {
+    handleSearchState(elem, site, 'error', scout_tick);
+    console.log('❌ IMDb Scout Mod (' + req_type + '-Request ' + kind + '). Site: ' + site_name);
+  };
   GM.xmlHttpRequest({
-    method: 'GET',
-    headers: reqHeader,
+    ...req,
     timeout: parseInt(GM_config.get('timeout_ms')),
-    url: search_url,
-    cookiePartition: { topLevelSite: search_url },
+    cookiePartition: { topLevelSite: req.url },
     onload: function(response) {
+      if (response.status === 429 && api_provider && api_provider.retry429) {
+        const retryMs = parseRetryAfterMs(response.responseHeaders);
+        const delayMs = Math.max(retryMs, rate);
+        window.localStorage[domain + '_retryAfter'] = Math.max(Date.now() + delayMs, parseInt(window.localStorage[domain + '_retryAfter'], 10) || 0);
+        if (retryMs <= 60000 && attempt < 3) {
+          if (GM_config.get('debug_sites')) {
+            console.log(site_name + ' API HTTP 429: retrying in ' + Math.ceil(delayMs / 1000) + 's (attempt ' + (attempt + 1) + '/3)\n ');
+          }
+          window.setTimeout(maybeAddLink.bind(undefined, elem, site, scout_tick, attempt + 1), delayMs);
+          return;
+        }
+      }
+      const state = api_req ? evaluateApiResponse(site, response) : evaluateHtmlResponse(site, response);
       if (GM_config.get('debug_sites')) {
         const name = (site['TV']) ? site['name'] + ' (TV)' : site['name'];
-        const secrets = getLegacySiteSecrets(site);
-        console.log(name + " URL: " + redactSecrets(search_url, secrets) + "\n ");
-        console.log(name + " GET Response Status: " + response.status + "\n ");
-        console.log(name + " GET Response Headers: " + redactSecrets(response.responseHeaders, secrets) + "\n ");
-        console.log(name + " GET Response: " + redactSecrets(response.responseText, secrets) + "\n ");
+        if (api_req) {
+          console.log(name + ' API URL: ' + redactSecrets(req.url, api_creds.secrets) + '\n ');
+          console.log(name + ' API Response Status: ' + response.status + ' -> ' + state + '\n ');
+        } else {
+          const secrets = getLegacySiteSecrets(site);
+          console.log(name + " URL: " + redactSecrets(search_url, secrets) + "\n ");
+          console.log(name + " " + req_type + " Response Status: " + response.status + "\n ");
+          console.log(name + " " + req_type + " Response Headers: " + redactSecrets(response.responseHeaders, secrets) + "\n ");
+          console.log(name + " " + req_type + " Response: " + redactSecrets(response.responseText, secrets) + "\n ");
+        }
       }
-      if (response.responseHeaders.indexOf('efresh: 0; url') > -1 || response.status > 499 || (response.status > 399 && !site.ignore404) || (response.responseText == "" && !site.ignoreEmpty)) {
-        addLink(elem, site, 'logged_out', scout_tick);
-      } else if (site['positiveMatch'] && site['loggedOutRegex'] && String(response.responseText).match(site['loggedOutRegex'])) {
-        addLink(elem, site, 'logged_out', scout_tick);
-      } else if (String(response.responseText).match(site['matchRegex']) ? !(success_match) : success_match) {
-        handleSearchState(elem, site, 'missing', scout_tick);
-      } else if (site['loggedOutRegex'] && String(response.responseText).match(site['loggedOutRegex'])) {
-        addLink(elem, site, 'logged_out', scout_tick);
-      } else if (site['seedingRegex'] && String(response.responseText).match(site['seedingRegex'])) {
-        addLink(elem, site, 'seeding', scout_tick);
-      } else {
-        addLink(elem, site, 'found', scout_tick);
-      }
+      // 'ignore404' sites also classify other HTTP errors, which must not be cached.
+      if (response.status < 400 || response.status === 404) { cacheResult(site, req, state); }
+      handleSearchState(elem, site, state, scout_tick);
     },
-    onerror: function() {
-      addLink(elem, site, 'error', scout_tick);
-      console.log("❌ IMDb Scout Mod (GET-Request Error). Site: " +site_name);
-    },
-    onabort: function() {
-      addLink(elem, site, 'error', scout_tick);
-      console.log("❌ IMDb Scout Mod (GET-Request aborted). Site: " +site_name);
-    },
-    ontimeout: function() {
-      addLink(elem, site, 'error', scout_tick);
-      console.log("❌ IMDb Scout Mod (GET-Request timed out). Site: " +site_name);
-    }
+    onerror: fail('Error'),
+    onabort: fail('aborted'),
+    ontimeout: fail('timed out')
   });
 }
 
@@ -12671,3 +12648,4 @@ if (onReferencePage) {
 }
 
 scoutWarning();
+pruneResultCache();
