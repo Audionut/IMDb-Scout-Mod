@@ -7215,7 +7215,7 @@ function parseFiniteNum(v) {
   return Number.isFinite(n) ? n : NaN;
 }
 
-function parseRetryAfterMs(headers) {
+function parseRetryAfterMs(headers, fallbackMs = 10000) {
   const raw = String(headers || '');
   const ra = raw.match(/^retry-after:\s*([^\r\n]+)/im);
   if (ra) {
@@ -7226,7 +7226,7 @@ function parseRetryAfterMs(headers) {
     if (Number.isFinite(dt)) { return Math.max(0, dt - Date.now()); }
   }
   const reset = raw.match(/^x-ratelimit-reset:\s*(\d+)/im);
-  return reset ? Math.max(0, Number(reset[1]) * 1000 - Date.now()) : 10000;
+  return reset ? Math.max(0, Number(reset[1]) * 1000 - Date.now()) : fallbackMs;
 }
 
 function authOrError(msg) {
@@ -7497,8 +7497,7 @@ function handleSearchState(elem, site, state, scout_tick) {
 //    Determine whether a site should be displayed
 //==============================================================================
 
-// 'attempt' is only set when a delayed search is resumed.
-async function maybeAddLink(elem, site, scout_tick, attempt) {
+async function maybeAddLink(elem, site, scout_tick, rateLimitRetries, retriedTransient = false) {
   var search_url = site.searchUrl;
   var site_name = site.name;
   var api_creds = null;
@@ -7519,11 +7518,13 @@ async function maybeAddLink(elem, site, scout_tick, attempt) {
   }
 
   const req = api_req || buildHtmlRequest(site);
-  if (attempt === undefined) {
+  if (rateLimitRetries === undefined) {
     const cached = await readCachedResult(site, req);
     if (cached) { return handleSearchState(elem, site, cached, scout_tick); }
-    attempt = 0;
+    rateLimitRetries = 0;
   }
+  const schedule = (delayMs, nextRateLimitRetries = rateLimitRetries, nextRetriedTransient = retriedTransient) =>
+    window.setTimeout(maybeAddLink.bind(undefined, elem, site, scout_tick, nextRateLimitRetries, nextRetriedTransient), delayMs);
 
   // Connection rate limiter per domain.
   var provider_rate = (api_provider && api_provider.rateLimit) || 0;
@@ -7540,7 +7541,7 @@ async function maybeAddLink(elem, site, scout_tick, attempt) {
   var retryUntil = parseInt(window.localStorage[domain + '_retryAfter'], 10) || 0;
   var waitMs = Math.max(retryUntil - now, rate - (now - lastLoaded));
   if (waitMs > 0) {
-    window.setTimeout(maybeAddLink.bind(undefined, elem, site, scout_tick, attempt), waitMs);
+    schedule(waitMs);
     return;
   } else {
     window.localStorage[domain+'_lastLoaded'] = (new Date())*1;
@@ -7553,7 +7554,20 @@ async function maybeAddLink(elem, site, scout_tick, attempt) {
   }
 
   const req_type = api_req ? 'API' : req.method;
-  const fail = kind => () => {
+  // API lookups are read-only searches, including the ones sent as POSTs.
+  const retryTransient = (reason, headers) => {
+    if (!api_req || retriedTransient) { return false; }
+    const retryMs = parseRetryAfterMs(headers, 0);
+    if (retryMs > 60000) { return false; }
+    const delayMs = Math.max(retryMs, rate, 1000);
+    if (GM_config.get('debug_sites')) {
+      console.log(site_name + ' API ' + reason + ': retrying in ' + Math.ceil(delayMs / 1000) + 's');
+    }
+    schedule(delayMs, rateLimitRetries, true);
+    return true;
+  };
+  const fail = (kind, transient = false) => response => {
+    if (transient && !response?.status && retryTransient(kind)) { return; }
     handleSearchState(elem, site, 'error', scout_tick);
     console.log('❌ IMDb Scout Mod (' + req_type + '-Request ' + kind + '). Site: ' + site_name);
   };
@@ -7566,15 +7580,17 @@ async function maybeAddLink(elem, site, scout_tick, attempt) {
         const retryMs = parseRetryAfterMs(response.responseHeaders);
         const delayMs = Math.max(retryMs, rate);
         window.localStorage[domain + '_retryAfter'] = Math.max(Date.now() + delayMs, parseInt(window.localStorage[domain + '_retryAfter'], 10) || 0);
-        if (retryMs <= 60000 && attempt < 3) {
+        if (retryMs <= 60000 && rateLimitRetries < 3) {
           if (GM_config.get('debug_sites')) {
-            console.log(site_name + ' API HTTP 429: retrying in ' + Math.ceil(delayMs / 1000) + 's (attempt ' + (attempt + 1) + '/3)\n ');
+            console.log(site_name + ' API HTTP 429: retrying in ' + Math.ceil(delayMs / 1000) + 's (attempt ' + (rateLimitRetries + 1) + '/3)\n ');
           }
-          window.setTimeout(maybeAddLink.bind(undefined, elem, site, scout_tick, attempt + 1), delayMs);
+          schedule(delayMs, rateLimitRetries + 1);
           return;
         }
       }
       const state = api_req ? evaluateApiResponse(site, response) : evaluateHtmlResponse(site, response);
+      if (state === 'error' && [502, 503, 504].includes(response.status) &&
+          retryTransient('HTTP ' + response.status, response.responseHeaders)) { return; }
       if (GM_config.get('debug_sites')) {
         const name = (site['TV']) ? site['name'] + ' (TV)' : site['name'];
         if (api_req) {
@@ -7592,9 +7608,9 @@ async function maybeAddLink(elem, site, scout_tick, attempt) {
       if (response.status < 400 || response.status === 404) { cacheResult(site, req, state); }
       handleSearchState(elem, site, state, scout_tick);
     },
-    onerror: fail('Error'),
+    onerror: fail('Error', true),
     onabort: fail('aborted'),
-    ontimeout: fail('timed out')
+    ontimeout: fail('timed out', true)
   });
 }
 
